@@ -125,6 +125,6 @@ The forward evaluator takes the first logged decision per symbol and next availa
 
 Keep API keys, `portfolio.json`, `audit_log.jsonl`, raw market data, and `local_runs/` private. Audit files can contain raw model responses and account holdings.
 
-## Acknowledgement
+## Research scope
 
-Inspired by [Virat's AI Hedge Fund](https://github.com/virattt/ai-hedge-fund), especially the separation of analyst roles, paper reviews and historical evaluation. This repository implements its own scoring, risk controls and walk-forward research. For education and research only.
+This project is for education and research. All reported portfolio returns come from simulations. No real orders are placed.

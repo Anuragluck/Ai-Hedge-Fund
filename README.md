@@ -2,7 +2,7 @@
 
 A local Python research system for US stocks and ETFs. It runs a multi-agent stock review, monitors timestamped market data, and tests a monthly portfolio model against fund benchmarks. All transactions are simulated. There is no broker connection.
 
-**[Read the December 2026 results](results/2026-12-16/README.md)** · [Original technical study](evaluation_results.md) · [Model](agents/allocation.py) · [Execution](agents/simulator.py)
+**[Read the December 2026 results](results/2026-12-16/README.md)** · [Exploratory analysis](results/2026-12-16/eda/README.md) · [Original technical study](evaluation_results.md) · [Model](agents/allocation.py) · [Execution](agents/simulator.py)
 
 The six-stock blend earned **16.58% annualized** against **13.79% for SPY** in a retrospective 2013–2026 simulation. The same blend earned **5.52%** on 16 ETFs. Equal weighting the six stocks earned **25.20%**. The live news analyst was excluded from these historical tests.
 

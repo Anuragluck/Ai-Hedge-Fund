@@ -6,6 +6,25 @@ A local Python research system for US-listed stocks and ETFs. LangGraph coordina
 
 [Exploratory analysis](results/2026-12-16/eda/README.md) · [Risk forecasts and backtests](results/2026-12-16/risk/README.md) · [Decision audit](results/decision_audit.md) · [Earlier portfolio experiment](results/2026-12-16/README.md)
 
+## Monthly stock selection study
+
+The [changing Dow cohort report](results/2026-12-16/tournament/README.md) follows 40 distinct companies over 156 monthly decisions from January 2014 through December 2026. The best observed strategy, a technical and machine learning ensemble, earned **12.54% annualized after costs** versus 7.98% for the previous rules on the same universe, 12.66% for SPY and 17.52% for QQQ. Its worst drawdown was 34.11%. The combined risk-managed model earned 7.31% with a 19.88% drawdown. Historical selection and wide confidence intervals limit what these comparisons establish.
+
+![Simulated portfolio values and monthly drawdowns](results/2026-12-16/tournament/comparison.png)
+
+After the [local setup](#run-locally), use these commands from the project root. Public price and filing downloads require internet access. The study uses CPU models and requires no API key or paid service.
+
+```powershell
+python -m agents.filings
+python tournament.py --refresh
+python -m agents.study_chart local_runs/tournament
+python tournament.py --review --strategy Ensemble
+```
+
+Use `python tournament.py` to rerun from the local cache. Use `--refresh --review` to refresh prices before a paper review. The review shows replayed holdings through the last completed US close, or the next open's proposed weights when a rebalance is due. It refuses stale prices. The SEC archive is pinned for research and will age. Missing or expired filing signals contribute zero. Use `--prices-only` for an explicit price-only experiment and `--output` to keep runs separate. A price-only run changes the combined strategy.
+
+This research path is separate from the LangGraph account and named paper funds. It never submits orders or changes their balances. The [published daily results](results/2026-12-16/tournament/returns.csv) allow offline verification. New downloads can revise history.
+
 ## Reliability and operating controls
 
 - [Direction study](results/2026-12-16/direction/README.md) covers 18,228 non-overlapping five-session outcomes across 28 symbols with common market dates. No calibrated group beat the historical baseline. The research CLI withholds unsupported calls and never submits orders.

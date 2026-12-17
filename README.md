@@ -6,6 +6,12 @@ A local Python research system for US-listed stocks and ETFs. LangGraph coordina
 
 [Exploratory analysis](results/2026-12-16/eda/README.md) · [Risk forecasts and backtests](results/2026-12-16/risk/README.md) · [Decision audit](results/decision_audit.md) · [Earlier portfolio experiment](results/2026-12-16/README.md)
 
+## Reliability study and paper forecasts
+
+The [prior-close execution study](results/2026-12-16/rotation/README.md) evaluates the stock ensemble and a sector strategy against nine ETF controls. The forecast filter approved zero sector tilts. Its 14.99% annualized return came from the rebalanced SPY/QQQ portfolio. A passive 50/50 start earned 15.28%.
+
+After [local setup](#run-locally), run `python rotation.py --refresh` for a free end-of-day ETF study. Use `python rotation.py --record` after the US close plus 20 minutes and before the next open to record paper predictions and score past predictions as they mature. It never submits orders. See the study for snapshot requirements, abstentions and limitations.
+
 ## Monthly stock selection study
 
 The [changing Dow cohort report](results/2026-12-16/tournament/README.md) follows 40 distinct companies over 156 monthly decisions from January 2014 through December 2026. The best observed strategy, a technical and machine learning ensemble, earned **12.54% annualized after costs** versus 7.98% for the previous rules on the same universe, 12.66% for SPY and 17.52% for QQQ. Its worst drawdown was 34.11%. The combined risk-managed model earned 7.31% with a 19.88% drawdown. Historical selection and wide confidence intervals limit what these comparisons establish.

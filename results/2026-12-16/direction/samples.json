@@ -1,0 +1,50 @@
+[
+  {
+    "sha256": "067ec04699c847ad38a9ea2d6dc0a34c38cb21892ba5c463d0c6ed411e43fd93",
+    "as_of": "2026-12-16",
+    "source": "Yahoo Finance",
+    "yfinance": "1.7.0",
+    "adjusted": true,
+    "symbols": [
+      "XLB",
+      "XLE",
+      "XLF",
+      "XLI",
+      "XLK",
+      "XLP",
+      "XLU",
+      "XLV",
+      "XLY",
+      "EFA",
+      "EEM",
+      "VNQ",
+      "GLD",
+      "DBC",
+      "IEF",
+      "TLT",
+      "AAPL",
+      "MSFT",
+      "NVDA",
+      "JPM",
+      "XOM",
+      "JNJ",
+      "SPY",
+      "QQQ",
+      "AOR"
+    ],
+    "retrieved_utc": "2026-12-17T05:55:53.334848+00:00"
+  },
+  {
+    "sha256": "d1868edd5c71e351332d82d78113d44b9243dea0fd9da23de281ddc5a6ebff93",
+    "as_of": "2026-12-16",
+    "symbols": [
+      "INDA",
+      "EWJ",
+      "EWU",
+      "EWG",
+      "EWZ",
+      "EWT"
+    ],
+    "retrieved_utc": "2026-12-17T06:28:52.707069+00:00"
+  }
+]

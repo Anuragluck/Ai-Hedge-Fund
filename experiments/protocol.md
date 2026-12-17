@@ -1,0 +1,11 @@
+# Volatility forecasting and exposure control
+
+Design recorded before downloading the geographic comparison panel or scoring the new models. This is a retrospective research design. The earlier study already inspected returns for the US stocks and sector/asset ETFs.
+
+1. Train only on the original six stocks and sixteen ETFs. Hold out INDA, EWJ, EWU, EWG, EWZ and EWT from all fits and standardization. Report the six-country basket and a separate INDA result. They overlap. All series trade in USD on the US calendar.
+2. Starting in January 2014, at the previous month's last close estimate the next calendar month's annualized daily volatility. Forecast from trailing 5, 21, 63 and 252-session volatility, 21-session return and distance below the 252-session peak. Compare 21-day and 63-day trailing estimates, ridge and a two-hidden-layer neural network. Use log volatility, one annual expanding fit each January, fixed regularization and three fixed neural seeds. No return or parameter search.
+3. Primary forecast endpoint is mean absolute error in annualized percentage points. Average across symbols within month first. For uncertainty resample the paired monthly error differences in contiguous circular six-month blocks. Show all models. Retain partial final months only in the portfolio simulation, never in the forecast score.
+4. Scale an equal-weight basket toward 15% annual volatility using each forecast and the trailing 63-session correlation matrix. Keep weights long, unleveraged and capped at 100% total. Execute next open with whole units, 5 bps commission and 5 bps slippage. Compare monthly equal weighting, constant 80% exposure, and the earlier blend where applicable. A constant allocation equal to each model's mean realized exposure is an explanatory hindsight control only.
+5. Report growth, maximum drawdown, volatility, Sharpe, worst day, average exposure and costs. Include SPY, QQQ and AOR for context. Test whether the conclusions survive higher costs and excluding NVDA. Portfolio returns are secondary. A lower volatility error need not improve investment returns.
+
+The new research mandates are separate from the existing interactive paper limits. No news or current fundamentals enter a historical feature. No claim of live trading performance follows from these tests.

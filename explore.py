@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from agents.backtester import run_backtest
-from agents.market import ROOT, STOCKS, load_sample
+from agents.market import ROOT, STOCKS, load_sample, refresh
 from research import INK, MUTED, TEAL, BLUE, ROSE, canvas, style, export
 
 FIRST, LAST = "2022-01-03", "2026-10-02"
@@ -38,7 +38,7 @@ def describe(closes):
     return summary, daily.corr(), rolling
 
 
-def diagnose(opens, closes, cases):
+def diagnose(opens, closes, cases, strict=True):
     # Remove costs in both routes, preserving the original signals, dates and share rounding.
     frames = {s: pd.DataFrame({"Open": opens[s], "Close": closes[s]}) for s in STOCKS}
     out = []
@@ -48,12 +48,13 @@ def diagnose(opens, closes, cases):
         base = run_backtest(row.symbol, **params)
         free = run_backtest(row.symbol, commission_bps=0, slippage_bps=0, **params)
         s, h = base["strategy"], base["buy_and_hold"]
-        if (s["total_return_pct"], h["total_return_pct"]) != (row.rule, row.hold):
+        if strict and (s["total_return_pct"], h["total_return_pct"]) != (row.rule, row.hold):
             raise ValueError(f"Archived returns changed for {row.symbol} {row.window}")
-        gap = row.rule - row.hold
+        gap = s["total_return_pct"] - h["total_return_pct"]
         no_cost = free["strategy"]["total_return_pct"] - free["buy_and_hold"]["total_return_pct"]
         out.append({"symbol": row.symbol, "window": row.window, "invested_pct": s["pct_days_invested"],
-                    "orders": row.orders, "return_gap_pp": gap, "drawdown_relief_pp": row.rule_dd - row.hold_dd,
+                    "orders": s["num_orders"], "return_gap_pp": gap,
+                    "drawdown_relief_pp": s["max_drawdown_pct"] - h["max_drawdown_pct"],
                     "gross_gap_pp": no_cost, "cost_effect_pp": gap - no_cost})
     return pd.DataFrame(out)
 
@@ -103,13 +104,15 @@ def figures(summary, corr, rolling, cases, out):
 def main():
     import json
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--current", action="store_true", help="Download a new sample for the same dates")
     parser.add_argument("--out", type=Path, default=ROOT / "local_runs" / "eda")
     args = parser.parse_args()
     meta = json.loads((ARCHIVE / "manifest.json").read_text(encoding="utf8"))
-    opens, closes, _ = load_sample(meta["sha256"])
+    opens, closes, source = load_sample(refresh() if args.current else meta["sha256"])
     summary, corr, rolling = describe(closes)
-    cases = diagnose(opens, closes, pd.read_csv(ARCHIVE / "replication.csv"))
+    cases = diagnose(opens, closes, pd.read_csv(ARCHIVE / "replication.csv"), strict=not args.current)
     args.out.mkdir(exist_ok=True, parents=True)
+    (args.out / "source.json").write_text(json.dumps(source, indent=2), encoding="utf8")
     for key, data in [("distribution", summary), ("correlation", corr), ("volatility", rolling),
                       ("case_diagnostics", cases.set_index(["symbol", "window"]))]:
         data.to_csv(args.out / f"{key}.csv", float_format="%.6f")

@@ -1,12 +1,25 @@
 # AI Hedge Fund
 
-A local Python research system for US stocks and ETFs. It runs a multi-agent stock review, monitors timestamped market data, and tests a monthly portfolio model against fund benchmarks. All transactions are simulated. There is no broker connection.
+**Autonomous Multi-Agent AI Hedge Fund: Market Intelligence Orchestration with Risk-Constrained Execution and Portfolio Management.**
 
-**[Read the December 2026 results](results/2026-12-16/README.md)** · [Exploratory analysis](results/2026-12-16/eda/README.md) · [Original technical study](evaluation_results.md) · [Model](agents/allocation.py) · [Execution](agents/simulator.py)
+A local Python research system for US-listed stocks and ETFs. LangGraph coordinates a stock review, a news sensitivity check and deterministic order controls. A separate walk-forward engine evaluates risk forecasts and portfolio decisions. All transactions are simulated. There is no broker connection.
 
-The six-stock blend earned **16.58% annualized** against **13.79% for SPY** in a retrospective 2013–2026 simulation. The same blend earned **5.52%** on 16 ETFs. Equal weighting the six stocks earned **25.20%**. The live news analyst was excluded from these historical tests.
+[Exploratory analysis](results/2026-12-16/eda/README.md) · [Risk forecasts and backtests](results/2026-12-16/risk/README.md) · [Decision audit](results/decision_audit.md) · [Earlier portfolio experiment](results/2026-12-16/README.md)
 
-![Six-stock portfolio results](results/2026-12-16/stocks.png)
+## Where does machine learning help?
+
+Across 155 completed months, a neural network reduced volatility forecast error by **18.5%** relative to a trailing 21-day estimate on six country ETFs excluded from training. Ridge regression came within 0.023 percentage points of the neural model's mean absolute error. In the six-stock portfolio, the simpler 21-day method produced a smaller drawdown.
+
+![Forecast performance on six country ETFs and paired uncertainty intervals](results/2026-12-16/risk/transfer.png)
+
+| Research question | Experiment | Result |
+|---|---|---|
+| Did the original technical vote reduce drawdown? | [24 matched cases](results/2026-12-16/eda/README.md) | It did in all six cases in 2022 and seven of eighteen cases outside 2022. |
+| Did the risk models generalize? | [4,340 monthly forecasts per method](results/2026-12-16/risk/accuracy.csv) | The neural model improved on 21-day estimates for each held-out ETF, including a 16.9% error reduction on INDA. |
+| Did better forecasts imply better portfolios? | [January 2014 to December 2026 simulation](results/2026-12-16/risk/README.md) | The six-stock neural allocation returned 21.13% annualized with a 26.29% drawdown. The 21-day model returned 21.15% with a 22.36% drawdown. Equal weighting earned 25.06% with a 34.34% drawdown. |
+| Can the language model reverse an order? | [640 synthetic reviews](results/decision_audit.md) | Changing only the news label can move a decision to or from HOLD. It cannot switch directly between BUY and SELL at the configured weights. |
+
+Selections are retrospective and test outcomes are correlated. The news analyst is excluded from historical returns. Use the forward evaluator for actual recorded proposals.
 
 ## Run locally
 
@@ -24,6 +37,12 @@ If script activation is disabled, replace `python` with `.\.venv\Scripts\python.
 
 | Command | What it does |
 |---|---|
+| `python risk_lab.py live` | Trains local ridge and neural risk models. Shows the current month's forecasts, latest realized volatility and model disagreement across 28 securities. |
+| `python risk_lab.py report` | Replays forecasts, held-out assets, monthly allocation decisions, cost stress and exposure controls. Writes results under `local_runs/<sample hash>/risk/`. |
+| `python main.py --scan NVDA --stable-buys --no-llm` | Tests whether a BUY survives every possible sentiment label, with no hosted model calls. |
+| `python -m experiments.decision_audit` | Recreates 640 synthetic reviews and checks inventory, cash and stop behavior. |
+| `python -m experiments.evidence` | Regenerates the archived risk figures and paired model diagnostic directly from the committed forecasts. |
+| `python explore.py` | Recreates the original EDA from the pinned local data cache. On another machine, use `--current` for an updated source snapshot over the same dates. |
 | `python -m agents.quotes NVDA MSFT SPY --watch` | Polls one-minute bars every 60 seconds. Ctrl+C stops it. Omit `--watch` for one reading. |
 | `python main.py --scan AAPL,NVDA --quotes` | Runs the analysts and previews risk checks with a fresh hypothetical $100,000 account. Writes only the separate scan log. |
 | `python main.py` | Opens the original paper account. Review proposed orders and type `APPLY` to book them. Portfolio resets and deposits are separate menu actions. |
@@ -48,7 +67,7 @@ For news sentiment and explanations, supply `GROQ_API_KEY` through the environme
 - The fund engine checks all 25 series, caches validated snapshots by SHA-256 under `.research-cache/fund` and refreshes on a new completed session. Add `--refresh` for a fresh download. The first run requires network access. A frozen report uses `python fund.py report --sample <sha256>` when that sample exists locally.
 - The live fund view shows drift since the last monthly rebalance. It is a replay from a fixed start date, separate from the interactive paper account. The underlying price history can be revised by the provider.
 
-## How the two engines work
+## How the engines work
 
 ### Live stock review
 
@@ -56,9 +75,15 @@ LangGraph starts technical, fundamental, sentiment and risk analysts in parallel
 
 The technical vote compares the latest close with its 20-, 50- and 200-session averages using a ±0.5% band. The fundamental vote uses coarse trailing P/E and debt-to-equity thresholds that can be misleading across sectors. Groq classifies up to eight headlines. If the primary news request fails, the system tries ticker-matched Yahoo search results. Python owns scoring, order sizing and execution. The risk analyst reports momentum, volatility, average loss in the worst 5% of daily returns and current drawdown without changing the voting weights.
 
+The challenge analyst repeats the decision with bearish, neutral, bullish and missing sentiment. It records the full score range and flags proposals that depend on news. The optional `--stable-buys` rule blocks new entries when any of those scenarios would change the BUY proposal. Existing exit and stop rules remain active.
+
 The paper account reviews stop exits at −5% from cost, blocks new buys at a 15% drawdown, caps new exposure at 10% per name and 80% overall, and reserves 5% cash. These controls run on demand. The simulated fill uses the latest completed close plus adverse slippage. A scan can include information published after that close. Use the forward evaluator for decisions that must precede their observation window.
 
-### Monthly walk-forward portfolio
+### Volatility forecasts and exposure
+
+The [risk experiment](experiments/protocol.md) trains on expanding histories of 22 securities and keeps six additional ETFs outside all model fits. It predicts monthly volatility from six lagged features. The [risk analysts](agents/volatility.py) compare trailing estimates, ridge regression and three small neural networks trained locally. The allocation uses a 15% annual volatility target and caps total exposure at 100%. See the [method, sensitivity checks and full results](results/2026-12-16/risk/README.md).
+
+### Original monthly walk-forward portfolio
 
 1. Form the original six-stock universe and a separate 16-ETF universe defined in [market.py](agents/market.py). Compute cross-sectional ranks of 21-, 63- and 126-session returns, 252-session momentum excluding the last 21 sessions, distance from the 200-day average, 63-day volatility and distance from the 252-day high.
 2. At each month-end, fit ridge regression with penalty 10 on expanding monthly observations. The target is next-month close-to-close return minus the universe mean. Only months whose outcomes are known at the signal close enter the fit. At least 36 completed training months are required.

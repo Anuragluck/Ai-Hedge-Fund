@@ -65,3 +65,7 @@ class RelativeTests(unittest.TestCase):
         c.iloc[-1,1] = np.nan
         with self.assertRaises(ValueError):
             simulate(c, c, {c.index[1]: CORE})
+        simulate(c, c, {c.index[1]: lambda prior: CORE}, changing=True)
+        c.loc[c.index[-1], "SPY"] = np.nan
+        with self.assertRaisesRegex(ValueError, "held quote"):
+            simulate(c, c, {c.index[1]: CORE}, changing=True)

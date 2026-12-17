@@ -77,7 +77,7 @@ def plans(panel, closes):
     return result, pd.DataFrame(states)
 
 
-def simulate(opens, closes, plan, bps=10):
+def simulate(opens, closes, plan, bps=10, *, changing=False):
     names, dates = closes.columns, closes.index
     if (not plan or not set(plan).issubset(dates) or not dates.is_unique
             or not dates.is_monotonic_increasing or not dates.equals(opens.index)
@@ -85,7 +85,7 @@ def simulate(opens, closes, plan, bps=10):
         raise ValueError("Invalid auction calendar")
     first = dates.get_loc(min(plan))
     o, c = opens.to_numpy(), closes.to_numpy()
-    if first < 1 or any(not (np.isfinite(a) & (a > 0)).all() for a in (o, c)):
+    if first < 1 or (not changing and any(not (np.isfinite(a) & (a > 0)).all() for a in (o, c))):
         raise ValueError("Missing prior close or invalid prices")
     cash = nav = 100000.
     units = np.zeros(len(names), dtype=int)
@@ -93,14 +93,24 @@ def simulate(opens, closes, plan, bps=10):
     for j in range(first, len(dates)):
         day = dates[j]
         if day in plan:
-            delta = order(names, cash, units, c[j-1], plan[day])
-            cash, new = execute(cash, units, delta, o[j], bps)
+            weights = plan[day]
+            if callable(weights):
+                held = np.where(units > 0, units * c[j-1], 0.)
+                weights = weights(pd.Series(held / (cash + held.sum()), index=names))
+            # Only unlisted, unheld and untargeted names may lack a price.
+            active = (units > 0) | names.isin(list(weights))
+            prior = np.where(active, c[j-1], 1.)
+            delta = order(names, cash, units, prior, weights)
+            cash, new = execute(cash, units, delta, np.where(active, o[j], 1.), bps)
             for k in np.flatnonzero(delta):
                 qty = int(new[k] - units[k])
                 fills.append(dict(signal=dates[j-1], entry=day, symbol=names[k],
                                   requested=int(delta[k]), filled=qty, cost=abs(qty)*o[j,k]*bps/10000))
             units = new
-        value = cash + units @ c[j]
+        marks = np.where(units > 0, c[j], 1.)
+        if changing and not (np.isfinite(marks) & (marks > 0)).all():
+            raise ValueError("Missing held quote")
+        value = cash + units @ marks
         daily.append(value / nav - 1)
         nav = value
     return pd.Series(daily, index=dates[first:]), pd.DataFrame(fills), cash, units

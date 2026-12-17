@@ -14,3 +14,4 @@ class HedgeFundState(TypedDict):
     sentiment_headlines: Optional[list]
     sentiment_llm: Optional[dict]
     portfolio_decision: Optional[dict]
+    challenge: dict

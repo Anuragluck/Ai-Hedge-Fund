@@ -9,6 +9,7 @@ Order of work:
      with fees and slippage included."""
 
 import math
+from agents.challenge import TONES
 
 from agents.config import (FEE_BPS, MAX_DRAWDOWN_PCT, MAX_POSITION_PCT,
                            MAX_TOTAL_EXPOSURE_PCT, MIN_CASH_PCT, STOP_LOSS_PCT)
@@ -25,7 +26,7 @@ def _order(ticker, side, qty, signal_price, fp, fee, approved, reason, checks):
             "fee": round(fee, 4), "approved": approved, "reason": reason, "checks": checks}
 
 
-def review_trades(portfolio, decisions, prices):
+def review_trades(portfolio, decisions, prices, *, stable_buys=False):
     missing = [t for t in portfolio["holdings"] if t not in prices]
     if missing:
         raise ValueError(f"Missing current price for held position(s): {missing}")
@@ -120,6 +121,10 @@ def review_trades(portfolio, decisions, prices):
                    f"cash ${cash:,.0f} vs reserve ${reserve:,.0f} ({MIN_CASH_PCT:.0%} of equity)"),
         ]
 
+        if stable_buys:
+            actions = decisions[t].get("challenge", {}).get("actions", {})
+            checks.append(_check("stable_buy", all(actions.get(tone) == "BUY" for tone in TONES),
+                                 f"BUY required under each sentiment scenario: {actions}"))
         qty, fp, fee = 0, 0.0, 0.0
         if all(c["passed"] for c in checks):
             alloc = min(pos_room, exp_room, spendable / left)

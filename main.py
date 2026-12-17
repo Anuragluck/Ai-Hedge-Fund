@@ -82,6 +82,8 @@ def run():
     parser.add_argument("--scan", type=parse_symbols, help="Analyze symbols without touching your portfolio")
     parser.add_argument("--quotes", action="store_true", help="Also show timestamped intraday observations")
     parser.add_argument("--no-llm", action="store_true", help="Disable Groq even if a key is set")
+    parser.add_argument("--stable-buys", action="store_true",
+                        help="Require a proposed BUY to survive all news labels, including missing news")
     args = parser.parse_args()
     if args.no_llm:
         os.environ["HEDGE_FUND_NO_LLM"] = "1"
@@ -117,6 +119,10 @@ def run():
         price = float(state["raw_data"]["Close"].iloc[-1])
         decision = dict(state["portfolio_decision"])
         decision["current_price"] = price
+        challenge = state["challenge"]
+        decision["challenge"] = challenge
+        print(f"[Challenge] Score range {challenge['min_score']:+.2f} to {challenge['max_score']:+.2f} | "
+              f"without news {challenge['actions']['N/A']} | sensitive to news: {challenge['sensitive']}")
         decisions[ticker] = decision
         prices[ticker] = price
         risk = state["risk_snapshot"]
@@ -147,7 +153,7 @@ def run():
     if as_of != last_session():
         raise SystemExit("A new session is available. Please rescan.")
     print("\n--- RISK REVIEW ---")
-    orders, summary = review_trades(portfolio, decisions, prices)
+    orders, summary = review_trades(portfolio, decisions, prices, stable_buys=args.stable_buys)
     print_review(orders, summary)
 
     execute = False
@@ -163,6 +169,7 @@ def run():
         append_audit_record({
             "mode": "scan" if args.scan else "paper",
             "execution_confirmed": execute,
+            "stable_buys": args.stable_buys,
             "run_id": run_id,
             "run_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "config": {k: getattr(config, k) for k in CONFIG_KEYS},

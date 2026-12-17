@@ -6,6 +6,27 @@ A local Python research system for US-listed stocks and ETFs. LangGraph coordina
 
 [Exploratory analysis](results/2026-12-16/eda/README.md) · [Risk forecasts and backtests](results/2026-12-16/risk/README.md) · [Decision audit](results/decision_audit.md) · [Earlier portfolio experiment](results/2026-12-16/README.md)
 
+## Reliability and operating controls
+
+- [Direction study](results/2026-12-16/direction/README.md) covers 18,228 non-overlapping five-session outcomes across 28 symbols with common market dates. No calibrated group beat the historical baseline. The research CLI withholds unsupported calls and never submits orders.
+- [Volatility ranges](results/2026-12-16/risk/coverage.csv) covered 81.72% of 3,332 scored outcomes after a 36-month warmup. Each range uses the 30th smallest absolute log error from the last 36 completed forecasts of that instrument. It multiplies and divides the neural estimate by the exponential of that error. Average width was 16.63 annualized volatility points. Per-symbol coverage ranged from 75.63% to 85.71%. These are empirical ranges, without a guarantee of future coverage.
+- The [named paper engine](paper.py) uses the same session function for replay and paper accounts. SQLite keeps each fund's approved sessions, simulated balances and halt history in a local database. The original interactive stock-review account remains separate.
+
+### Run a named paper fund
+
+```powershell
+python paper.py create study --universe etfs --mix risk21=0.5,trend=0.25,inverse_vol=0.25
+python paper.py backtest study --start 2014-01-01
+python paper.py preview study
+python paper.py status study
+```
+
+Funds start at the latest completed US close. Preview becomes available after the next completed session. Review the proposed fills, then use `python paper.py apply study --approve TOKEN` with the exact token printed by preview. The token covers the account, preceding hash, prices, weights and fills. Reusing it is a no-op. Repeat for each missed session. An expired preview requires another review. This is a historical opening-fill simulation with human approval after the session. No real orders are sent.
+
+Choose `stocks` or `etfs`. Available strategies are `equal`, `risk21`, `trend`, `inverse_vol` and `momentum`. Their positive budget shares must sum to one. They combine before whole-unit sizing, with default target caps of 10% per name and 80% overall. Six stocks therefore permit at most 60% invested at rebalance. Unallocated capital remains cash. The first available session and subsequent month changes trigger rebalancing. The caps can drift between dates. Register additional strategies in [strategies.py](agents/strategies.py). The published uncapped research experiments use their own mandates.
+
+Use `python paper.py list` to view funds and `python paper.py history study` for session records. The commands `halt` and `resume` stop and restart a fund. A failed transaction rolls back and halts that fund. Before resuming, inspect `status` and `history`. The `repair` command can rebuild a divergent simulated balance from verified fills. It refuses a broken ledger chain. Keep backups of `local_runs/paper.sqlite3` while the application is closed. A local hash chain cannot prevent a complete rewrite. No background scheduler is installed.
+
 ## Where does machine learning help?
 
 Across 155 completed months, a neural network reduced volatility forecast error by **18.5%** relative to a trailing 21-day estimate on six country ETFs excluded from training. Ridge regression came within 0.023 percentage points of the neural model's mean absolute error. In the six-stock portfolio, the simpler 21-day method produced a smaller drawdown.
@@ -37,6 +58,7 @@ If script activation is disabled, replace `python` with `.\.venv\Scripts\python.
 
 | Command | What it does |
 |---|---|
+| `python direction.py` | Scores walk-forward probabilities after costs and applies the historical evidence check. |
 | `python risk_lab.py live` | Trains local ridge and neural risk models. Shows the current month's forecasts, latest realized volatility and model disagreement across 28 securities. |
 | `python risk_lab.py report` | Replays forecasts, held-out assets, monthly allocation decisions, cost stress and exposure controls. Writes results under `local_runs/<sample hash>/risk/`. |
 | `python main.py --scan NVDA --stable-buys --no-llm` | Tests whether a BUY survives every possible sentiment label, with no hosted model calls. |
@@ -57,6 +79,8 @@ If script activation is disabled, replace `python` with `.\.venv\Scripts\python.
 ### Free data and optional AI
 
 The portfolio model uses NumPy and pandas locally. Yahoo Finance data is requested through yfinance. No subscription, paid data feed or hosted model is needed for portfolio research, monitoring or rules-only scans.
+
+For optional local inference, set `$env:HEDGE_FUND_LOCAL_MODEL` to the name of an already installed local Ollama model. The client uses structured JSON on 127.0.0.1 port 11434. This setting takes priority over Groq. Failure uses the rule fallback. No model weights are automatically downloaded. The `--no-llm` flag disables both providers.
 
 For news sentiment and explanations, supply `GROQ_API_KEY` through the environment using a [Groq free-plan account](https://console.groq.com/docs/rate-limits). The existing model is `openai/gpt-oss-20b`. A scan makes up to two model requests per ticker using public market observations and headlines. Provider quotas and account billing apply. The app does not check the account plan. Use `--no-llm` to prevent calls even if a key exists. No automatic upgrade or paid fallback is configured. Without a usable response, the missing vote contributes zero and the explanation uses a rule template.
 

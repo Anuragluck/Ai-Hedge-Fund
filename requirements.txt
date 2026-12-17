@@ -13,3 +13,4 @@ lightgbm>=4.5,<5
 xgboost>=3,<4
 optuna>=4,<5
 requests>=2.32,<3
+pyarrow>=18,<24

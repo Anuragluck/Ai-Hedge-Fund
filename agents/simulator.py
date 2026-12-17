@@ -8,6 +8,49 @@ from agents.config import FEE_BPS, SLIPPAGE_BPS
 from agents.market import BENCHMARKS
 
 
+def advance(names, cash, units, px, mark, targets, signal, day, fee, slip):
+    """One paper session. Target fractions are fixed before the opening auction."""
+    if signal >= day or not math.isfinite(cash) or cash < -1e-7 or not (0 <= fee < 1 and 0 <= slip < 1):
+        raise ValueError("Invalid execution state")
+    if not names.is_unique or any(a.shape != (len(names),) for a in (px, mark, units)):
+        raise ValueError("Inconsistent asset dimensions")
+    if not np.issubdtype(units.dtype, np.integer) or (units < 0).any():
+        raise ValueError("Positions must be nonnegative whole units")
+    for values in (px, mark):
+        if not np.isfinite(values).all() or (values <= 0).any():
+            raise ValueError("Bad opening or closing mark")
+    units = units.copy()
+    fills = []
+    if targets is not None:
+        if set(targets) - set(names):
+            raise ValueError("Unknown asset")
+        weights = np.array([targets.get(name, 0) for name in names], dtype=float)
+        if not np.isfinite(weights).all() or weights.min() < 0 or weights.sum() > 1 + 1e-10:
+            raise ValueError("Long-only target weight violation")
+        # Weights are fixed at the prior close. Convert at the simulated opening auction.
+        nav = cash + units @ px
+        desired = np.floor(nav * weights / (px * (1 + slip) * (1 + fee))).astype(int)
+        delta = desired - units
+        for k in np.argsort(delta, kind="stable"):
+            qty = int(delta[k])
+            if not qty:
+                continue
+            fill = px[k] * (1 + math.copysign(slip, qty))
+            if qty > 0:
+                qty = min(qty, int(cash / (fill * (1 + fee))))
+            if not qty:
+                continue
+            cost = abs(qty) * fill * fee
+            cash -= qty * fill + cost
+            units[k] += qty
+            fills.append({"signal": signal, "date": day,
+                          "symbol": names[k], "quantity": qty, "fill": fill,
+                          "commission": cost, "slippage": abs(qty) * px[k] * slip,
+                          "cash_after": cash})
+    held = units @ mark
+    return float(cash), units, float(cash + held), fills
+
+
 def simulate(opens, closes, plan, capital=100_000, fee_bps=FEE_BPS, slip_bps=SLIPPAGE_BPS):
     if not np.isfinite(capital) or capital <= 0 or not all(0 <= n < 10000 for n in (fee_bps, slip_bps)):
         raise ValueError("Invalid capital or costs")
@@ -31,36 +74,11 @@ def simulate(opens, closes, plan, capital=100_000, fee_bps=FEE_BPS, slip_bps=SLI
     units = np.zeros(len(names), dtype=int)
     fills, daily = [], []
     for j, day in enumerate(closes.index[first:]):
-        if day in plan:
-            targets = plan[day]
-            if set(targets) - set(names):
-                raise ValueError("Unknown asset")
-            weights = np.array([targets.get(name, 0) for name in names], dtype=float)
-            if not np.isfinite(weights).all() or weights.min() < 0 or weights.sum() > 1 + 1e-10:
-                raise ValueError("Long-only target weight violation")
-            # Weights are fixed at the prior close. Convert at the simulated opening auction.
-            px = quotes[j]
-            nav = cash + units @ px
-            desired = np.floor(nav * weights / (px * (1 + slip) * (1 + fee))).astype(int)
-            delta = desired - units
-            for k in np.argsort(delta, kind="stable"):
-                qty = int(delta[k])
-                if not qty:
-                    continue
-                fill = px[k] * (1 + math.copysign(slip, qty))
-                if qty > 0:
-                    qty = min(qty, int(cash / (fill * (1 + fee))))
-                if not qty:
-                    continue
-                cost = abs(qty) * fill * fee
-                cash -= qty * fill + cost
-                units[k] += qty
-                fills.append({"signal": closes.index[first + j - 1], "date": day,
-                              "symbol": names[k], "quantity": qty, "fill": fill,
-                              "commission": cost, "slippage": abs(qty) * px[k] * slip,
-                              "cash_after": cash})
-        held = units @ marks[j]
-        daily.append((day, cash + held, cash, held / (cash + held)))
+        cash, units, equity, trades = advance(
+            names, cash, units, quotes[j], marks[j], plan.get(day),
+            closes.index[first + j - 1], day, fee, slip)
+        fills.extend(trades)
+        daily.append((day, equity, cash, (equity - cash) / equity))
     book = pd.DataFrame(daily, columns=["date", "equity", "cash", "exposure"]).set_index("date")
     trades = pd.DataFrame(fills, columns=["signal", "date", "symbol", "quantity", "fill",
                                          "commission", "slippage", "cash_after"])

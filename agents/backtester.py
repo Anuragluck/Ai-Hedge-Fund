@@ -21,12 +21,16 @@ from agents.signals import overall_technical_signal
 def _load(ticker, start, end):
     fetch_from = (pd.Timestamp(start) - pd.Timedelta(days=400)).strftime("%Y-%m-%d")
     df = yf.Ticker(ticker).history(start=fetch_from, end=end, auto_adjust=True)
-    df = df.dropna(subset=["Open", "Close"])
     if df.index.tz is not None:
         df.index = df.index.tz_localize(None)
     df.index = df.index.normalize()
     if end:
         df = df[df.index < pd.Timestamp(end)]
+    if not df.index.is_unique or not df.index.is_monotonic_increasing:
+        raise ValueError(f"Invalid session order for {ticker}")
+    quotes = df[["Open", "Close"]].to_numpy()
+    if not np.isfinite(quotes).all() or (quotes <= 0).any():
+        raise ValueError(f"Invalid price for {ticker}")
     return df
 
 
@@ -58,12 +62,21 @@ def _metrics(curve, capital):
 
 
 def run_backtest(ticker, starting_capital=100_000, start="2023-01-03", end=None,
-                 commission_bps=FEE_BPS, slippage_bps=SLIPPAGE_BPS, benchmark="SPY"):
-    if starting_capital <= 0:
+                 commission_bps=FEE_BPS, slippage_bps=SLIPPAGE_BPS, benchmark="SPY", *,
+                 snapshot=None):
+    if not np.isfinite(starting_capital) or starting_capital <= 0:
         raise ValueError("starting_capital must be positive")
+    if not all(0 <= cost < 10000 for cost in (commission_bps, slippage_bps)):
+        raise ValueError("Invalid trading costs")
     comm, slip = commission_bps / 10_000, slippage_bps / 10_000
 
-    df = _load(ticker, start, end)
+    def prices(symbol):
+        if snapshot is None:
+            return _load(symbol, start, end)
+        frame = snapshot[symbol]
+        return frame.loc[frame.index < pd.Timestamp(end)] if end else frame
+
+    df = prices(ticker)
     if df.empty:
         raise ValueError(f"No price data for {ticker}")
     first = int(df.index.searchsorted(pd.Timestamp(start)))
@@ -117,15 +130,15 @@ def run_backtest(ticker, starting_capital=100_000, start="2023-01-03", end=None,
     strategy = pd.Series(values, index=dates, dtype=float)
     hold = _buy_and_hold(opens.iloc[first:], closes.iloc[first:], starting_capital, comm, slip, dates)
 
-    bench, bench_error = None, None
+    bench, bench_error, bench_curve = None, None, None
     if benchmark:
         try:
-            b = _load(benchmark, start, end).reindex(df.index).ffill()
+            b = prices(benchmark).reindex(df.index)
             if b[["Open", "Close"]].iloc[first:].isna().any().any():
                 raise ValueError("benchmark has gaps")
-            bench = {"symbol": benchmark, **_metrics(
-                _buy_and_hold(b["Open"].iloc[first:], b["Close"].iloc[first:],
-                              starting_capital, comm, slip, dates), starting_capital)}
+            bench_curve = _buy_and_hold(b["Open"].iloc[first:], b["Close"].iloc[first:],
+                                        starting_capital, comm, slip, dates)
+            bench = {"symbol": benchmark, **_metrics(bench_curve, starting_capital)}
         except Exception as e:
             bench_error = f"{benchmark} unavailable: {e}"
 
@@ -146,6 +159,9 @@ def run_backtest(ticker, starting_capital=100_000, start="2023-01-03", end=None,
         "benchmark": bench,
         "benchmark_error": bench_error,
         "trade_log": trades,
+        "hold_curve": [[str(d.date()), round(float(v), 2)] for d, v in hold.items()],
+        "benchmark_curve": [] if bench_curve is None else [
+            [str(d.date()), round(float(v), 2)] for d, v in bench_curve.items()],
         "equity_curve": [[str(d.date()), round(float(v), 2)] for d, v in strategy.items()],
     }
 

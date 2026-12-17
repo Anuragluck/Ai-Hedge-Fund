@@ -4,6 +4,7 @@ from typing import Any, Optional, TypedDict
 class HedgeFundState(TypedDict):
     ticker: str
     raw_data: Any
+    risk_snapshot: dict
     technical_signal: Optional[str]
     technical_detail: Optional[str]
     fundamental_signal: Optional[str]

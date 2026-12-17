@@ -5,3 +5,6 @@ __pycache__/
 portfolio.json
 audit_log.jsonl
 *.tmp
+.research-cache/
+local_runs/
+.pytest_cache/

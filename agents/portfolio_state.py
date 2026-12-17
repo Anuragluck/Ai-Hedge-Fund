@@ -2,6 +2,7 @@
 Fees and slippage live here so live paper trades and backtests share the same maths."""
 
 import json
+import math
 import os
 from datetime import datetime, timezone
 
@@ -20,6 +21,8 @@ def trade_fee(notional):
 
 
 def new_portfolio(capital):
+    if not math.isfinite(capital) or capital <= 0:
+        raise ValueError("Capital must be positive and finite")
     return {"cash": float(capital), "holdings": {}, "transactions": [], "peak_equity": float(capital)}
 
 
@@ -55,7 +58,7 @@ def save_portfolio(portfolio):
     """Write to a temp file, then swap it in, so a crash cannot leave a half-written file."""
     tmp = PORTFOLIO_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(portfolio, f, indent=2)
+        json.dump(portfolio, f, indent=2, allow_nan=False)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, PORTFOLIO_FILE)
@@ -64,12 +67,19 @@ def save_portfolio(portfolio):
 def apply_orders(portfolio, orders, prices, run_id=None):
     """Execute only orders the risk module approved (sells first). Raises if an order
     would overspend cash or sell shares that are not held: that means a bug upstream."""
+    original = portfolio
+    portfolio = {**original, "holdings": {s: dict(h) for s, h in original["holdings"].items()},
+                 "transactions": list(original["transactions"])}
     holdings = portfolio["holdings"]
+    before = portfolio_equity(portfolio, prices)
 
     for o in sorted(orders, key=lambda o: 0 if o["side"] == "SELL" else 1):
-        if not o["approved"] or o["quantity"] <= 0:
+        if not o["approved"]:
             continue
         ticker, qty, fp, fee = o["ticker"], o["quantity"], o["fill_price"], o["fee"]
+        if (o["side"] not in ("BUY", "SELL") or type(qty) is not int or qty <= 0 or
+                not math.isfinite(fp) or not math.isfinite(fee) or fp <= 0 or fee < 0):
+            raise ValueError(f"Malformed order for {ticker}")
 
         if o["side"] == "BUY":
             cost = qty * fp + fee
@@ -108,6 +118,7 @@ def apply_orders(portfolio, orders, prices, run_id=None):
               f"Cash now: ${portfolio['cash']:,.2f}")
 
     equity = portfolio_equity(portfolio, prices)
-    portfolio["peak_equity"] = max(portfolio.get("peak_equity", equity), equity)
+    portfolio["peak_equity"] = max(portfolio.get("peak_equity", equity), before, equity)
     portfolio["cash"] = round(portfolio["cash"], 2)
-    return portfolio
+    original.update(portfolio)
+    return original

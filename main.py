@@ -1,11 +1,14 @@
+import argparse
 import copy
-import json
+import math
 import os
+import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from agents import config
-from agents.audit import append_audit_record
+from agents.audit import SCAN_FILE, append_audit_record, verify
+from agents.market import last_session
 from agents.data_fetcher import fetch_latest_prices
 from agents.graph import app
 from agents.portfolio_state import (apply_orders, load_portfolio, new_portfolio,
@@ -25,7 +28,7 @@ def ask_float(prompt, default, minimum):
             return default
         try:
             value = float(raw.replace(",", ""))
-            if value >= minimum:
+            if math.isfinite(value) and value >= minimum:
                 return value
         except ValueError:
             pass
@@ -67,15 +70,34 @@ def get_portfolio_for_this_run():
     return portfolio
 
 
+def parse_symbols(raw):
+    symbols = list(dict.fromkeys(t.strip().upper() for t in raw.split(",") if t.strip()))
+    if not symbols or any(not re.fullmatch(r"[A-Z][A-Z0-9-]{0,9}", s) for s in symbols):
+        raise ValueError("Use comma-separated USD stock or ETF tickers such as AAPL,MSFT,BRK-B")
+    return symbols
+
+
 def run():
-    print("AI Hedge Fund - Research Prototype (simulated trades only)\n")
+    parser = argparse.ArgumentParser(description="Multi-agent US equity analysis and paper trading")
+    parser.add_argument("--scan", type=parse_symbols, help="Analyze symbols without touching your portfolio")
+    parser.add_argument("--quotes", action="store_true", help="Also show timestamped intraday observations")
+    parser.add_argument("--no-llm", action="store_true", help="Disable Groq even if a key is set")
+    args = parser.parse_args()
+    if args.no_llm:
+        os.environ["HEDGE_FUND_NO_LLM"] = "1"
+    print("AI Hedge Fund | simulated trades only\n")
 
-    portfolio = get_portfolio_for_this_run()
+    if args.scan:
+        watchlist = args.scan
+        portfolio = new_portfolio(100_000)
+        print("Read-only scan | hypothetical USD 100,000 account")
+    else:
+        verify()
+        portfolio = get_portfolio_for_this_run()
+        raw = input("\nEnter US tickers, comma-separated (default AAPL,MSFT,NVDA): ").strip()
+        watchlist = parse_symbols(raw or "AAPL,MSFT,NVDA")
     portfolio_before = copy.deepcopy(portfolio)
-
-    raw = input("\nEnter tickers to analyze this run, comma-separated (e.g. AAPL,MSFT,NVDA): ").strip()
-    watchlist = list(dict.fromkeys(t.strip().upper() for t in raw.split(",") if t.strip())) \
-        or ["AAPL", "MSFT", "NVDA"]
+    as_of = last_session()
 
     run_id = str(uuid4())
     print(f"\nWatchlist: {watchlist}")
@@ -97,7 +119,12 @@ def run():
         decision["current_price"] = price
         decisions[ticker] = decision
         prices[ticker] = price
+        risk = state["risk_snapshot"]
+        print(f"[Risk analyst] 63d return {risk['momentum_63d_pct']:+.2f}% | "
+              f"annual vol {risk['annual_volatility_63d_pct']:.2f}% | "
+              f"1d ES95 {risk['historical_es95_1d_pct']:.2f}% | drawdown {risk['drawdown_pct']:.2f}%")
         analysis[ticker] = {
+            "risk": risk,
             "market_data_as_of": str(state["raw_data"].index[-1]),
             "current_price": price,
             "technical": {"signal": state.get("technical_signal"), "detail": state.get("technical_detail")},
@@ -107,21 +134,35 @@ def run():
             "decision": decision,
         }
 
+    if not decisions:
+        raise SystemExit("All tickers failed. No orders generated.")
+    if args.quotes:
+        from agents.quotes import show_quotes
+        show_quotes(watchlist)
     missing = [t for t in portfolio["holdings"] if t not in prices]
     if missing:
         print(f"\n[Prices] Fetching latest prices for holdings outside this watchlist: {missing}")
         prices.update(fetch_latest_prices(missing))
 
+    if as_of != last_session():
+        raise SystemExit("A new session is available. Please rescan.")
     print("\n--- RISK REVIEW ---")
     orders, summary = review_trades(portfolio, decisions, prices)
     print_review(orders, summary)
 
-    print("\n--- EXECUTING APPROVED ORDERS (simulated) ---")
-    portfolio = apply_orders(portfolio, orders, prices, run_id=run_id)
-    save_portfolio(portfolio)
+    execute = False
+    if not args.scan and any(o["approved"] for o in orders):
+        execute = input("Type APPLY to book these simulated orders, or Enter to decline: ").strip() == "APPLY"
+    if not args.scan:
+        if as_of != last_session() or load_portfolio(lambda: 100_000) != portfolio_before:
+            raise SystemExit("The portfolio or session changed during review. Please rescan.")
+        portfolio = apply_orders(portfolio, orders if execute else [], prices, run_id=run_id)
+        save_portfolio(portfolio)
 
     try:
         append_audit_record({
+            "mode": "scan" if args.scan else "paper",
+            "execution_confirmed": execute,
             "run_id": run_id,
             "run_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "config": {k: getattr(config, k) for k in CONFIG_KEYS},
@@ -132,9 +173,13 @@ def run():
             "risk_review": {"orders": orders, "summary": summary},
             "portfolio_before": portfolio_before,
             "portfolio_after": portfolio,
-        })
+        }, path=SCAN_FILE if args.scan else "audit_log.jsonl")
     except OSError as e:
-        print(f"[Audit] Could not write audit record: {e}")
+        raise SystemExit(f"[Audit] Could not write record. Check portfolio before retrying. {e}")
+
+    if args.scan:
+        print(f"\nReview only. No portfolio changes. Run {run_id} saved in {SCAN_FILE}")
+        return
 
     equity = portfolio_equity(portfolio, prices)
     print(f"\nCash: ${portfolio['cash']:,.2f} | Total equity: ${equity:,.2f}")

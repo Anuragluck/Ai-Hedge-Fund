@@ -11,6 +11,9 @@ def call_structured(schema, prompt):
     failure becomes a logged fallback instead of a crashed run."""
     info = {"model": LLM_MODEL, "ok": False, "raw_text": None, "tool_calls": None, "error": None}
 
+    if os.environ.get("HEDGE_FUND_NO_LLM") == "1":
+        info["error"] = "Groq disabled"
+        return None, info
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
         info["error"] = "GROQ_API_KEY not set"
@@ -20,10 +23,10 @@ def call_structured(schema, prompt):
         from langchain_groq import ChatGroq
 
         llm = ChatGroq(model=LLM_MODEL, temperature=0, api_key=api_key,
-                       timeout=LLM_TIMEOUT_S, max_retries=1)
+                       timeout=LLM_TIMEOUT_S, max_retries=0)
         out = llm.with_structured_output(schema, include_raw=True).invoke(prompt)
     except Exception as e:
-        info["error"] = f"{type(e).__name__}: {e}"
+        info["error"] = f"{type(e).__name__} (status {getattr(e, 'status_code', 'unknown')})"
         return None, info
 
     if isinstance(out, dict) and "parsed" in out:
@@ -37,5 +40,8 @@ def call_structured(schema, prompt):
     else:
         parsed = out
 
+    if not isinstance(parsed, schema):
+        info["error"] = "Unexpected response schema"
+        return None, info
     info["ok"] = True
     return parsed, info

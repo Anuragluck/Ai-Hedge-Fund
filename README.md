@@ -1,73 +1,81 @@
-# AI Hedge Fund (research prototype)
+# AI Hedge Fund
 
-A multi-agent system that analyses stocks, makes simulated BUY/SELL/HOLD decisions and tracks a paper portfolio. It is a research and learning project. It does not predict the market, it does not trade real money, and it is not investment advice.
+A local Python research system for US stocks and ETFs. It runs a multi-agent stock review, monitors timestamped market data, and tests a monthly portfolio model against fund benchmarks. All transactions are simulated. There is no broker connection.
 
-## How it works
-1. Data: one year of daily prices from Yahoo Finance (unofficial, free) for live analysis.
-2. Three analysts: technical (20/50/200-day trend, Python), fundamental (P/E and debt/equity thresholds, Python), sentiment (an LLM reads about 8 recent headlines).
-3. Decision: a fixed scoring rule in Python combines the three signals (weights 0.5 / 0.3 / 0.2; BUY at score >= 0.3, SELL at <= -0.3). All settings are in `agents/config.py`.
-4. Explanation: an LLM explains the decision and states its main uncertainty. It cannot change the action.
-5. Risk module (Python): stop-loss -5%, drawdown stop at -15%, max 10% per position, max 80% invested, 5% cash reserve, all measured against total equity. Each order records which checks passed or failed.
-6. Paper trades with 5 bps commission + 5 bps slippage. Every run is appended to `audit_log.jsonl` (data timestamp, signals, headlines, raw LLM response, risk checks, trades, portfolio before and after).
+**[Read the December 2026 results](results/2026-12-16/README.md)** · [Original technical study](evaluation_results.md) · [Model](agents/allocation.py) · [Execution](agents/simulator.py)
 
-## What the AI does and does not do
-The LLM only reads headlines and writes explanations. Signals, the decision rule, position sizing, cash accounting and risk limits are plain Python, so they are testable and repeatable.
+The six-stock blend earned **16.58% annualized** against **13.79% for SPY** in a retrospective 2013–2026 simulation. The same blend earned **5.52%** on 16 ETFs. Equal weighting the six stocks earned **25.20%**. The live news analyst was excluded from these historical tests.
 
-If the LLM is missing, slow, rate-limited or returns an invalid label:
-- sentiment becomes N/A (counts as 0 in the score and is listed as missing),
-- the explanation falls back to a template built from the score,
-- the run continues and the failure is logged in the audit record.
+![Six-stock portfolio results](results/2026-12-16/stocks.png)
 
-No signals at all means HOLD.
+## Run locally
 
-## Backtest method
-- Technical rule only. In the backtest the account buys with all its cash when the signal turns BULLISH and it is flat, and sells everything on BEARISH.
-- The decision uses the prior close and the fill is at the next open, with 5 bps commission + 5 bps slippage per order.
-- Compared against buy-and-hold of the same stock (same entry day, same costs) and against SPY.
-- A unit test checks that changing prices after a given day does not change any earlier trade.
-- Scope: this tests the trend rule on one stock at a time. The scoring rule, fundamentals, sentiment and the portfolio risk limits are not backtested. Free sources only give today's snapshot of fundamentals and news, and using them on past dates would leak the future.
-- Each `main.py` run records fundamentals, headlines and LLM output in `audit_log.jsonl`, so those signals can be evaluated going forward once enough runs exist.
+Use Python 3.12 or newer. This project was tested on Windows with Python 3.14. From a fresh checkout in PowerShell, run the following. Skip the first line if the project already has a virtual environment.
 
-## Results
-Run on 2026-10-03. The "last 12 months" rows move with the run date.
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python main.py --scan AAPL,MSFT,NVDA --quotes --no-llm
+python fund.py live --quotes
+```
 
-| Ticker | Window | Strat % | B&H % | SPY % | Strat Sharpe | B&H Sharpe | Strat MaxDD % | B&H MaxDD % | Invested % | Orders |
-|---|---|---|---|---|---|---|---|---|---|---|
-| AAPL | 2022 bear market | -22.4 | -26.6 | -18.4 | -1.35 | -0.69 | -24.1 | -30.3 | 40 | 20 |
-| AAPL | 2023 recovery | 24.9 | 48.4 | 25.4 | 1.42 | 2.06 | -14.0 | -14.9 | 75 | 9 |
-| AAPL | 2024-2025 | 20.8 | 46.5 | 47.7 | 0.65 | 0.83 | -21.3 | -33.4 | 60 | 25 |
-| AAPL | last 12 months | 16.2 | 31.3 | 15.9 | 0.79 | 1.23 | -15.3 | -13.8 | 78 | 15 |
-| MSFT | 2022 bear market | -15.3 | -27.8 | -18.4 | -1.03 | -0.75 | -18.3 | -35.7 | 28 | 18 |
-| MSFT | 2023 recovery | 32.7 | 55.9 | 25.4 | 1.37 | 1.91 | -16.3 | -13.0 | 78 | 13 |
-| MSFT | 2024-2025 | 18.5 | 31.1 | 47.7 | 0.60 | 0.72 | -24.1 | -23.7 | 65 | 27 |
-| MSFT | last 12 months | 6.7 | 0.8 | 15.9 | 0.46 | 0.18 | -12.3 | -34.4 | 44 | 11 |
-| NVDA | 2022 bear market | -13.0 | -51.0 | -18.4 | -0.23 | -0.82 | -28.4 | -62.7 | 31 | 16 |
-| NVDA | 2023 recovery | 174.0 | 233.3 | 25.4 | 2.44 | 2.74 | -17.4 | -18.3 | 86 | 9 |
-| NVDA | 2024-2025 | 92.1 | 278.5 | 47.7 | 1.02 | 1.56 | -45.8 | -36.9 | 75 | 31 |
-| NVDA | last 12 months | -16.8 | 23.8 | 15.9 | -0.42 | 0.76 | -30.2 | -20.2 | 70 | 27 |
-| JPM | 2022 bear market | -11.3 | -13.5 | -18.4 | -0.72 | -0.34 | -25.5 | -37.9 | 34 | 13 |
-| JPM | 2023 recovery | 26.6 | 29.4 | 25.4 | 1.51 | 1.36 | -14.5 | -13.5 | 75 | 11 |
-| JPM | 2024-2025 | 40.2 | 99.0 | 47.7 | 0.91 | 1.55 | -22.2 | -24.4 | 85 | 23 |
-| JPM | last 12 months | -10.5 | 9.7 | 15.9 | -0.53 | 0.53 | -23.1 | -15.5 | 62 | 20 |
-| XOM | 2022 bear market | 56.1 | 87.1 | -18.4 | 1.60 | 1.97 | -17.7 | -20.5 | 82 | 13 |
-| XOM | 2023 recovery | -12.4 | -5.9 | 25.4 | -0.62 | -0.12 | -19.2 | -17.7 | 49 | 20 |
-| XOM | 2024-2025 | -10.3 | 27.7 | 47.7 | -0.24 | 0.68 | -32.9 | -18.9 | 64 | 33 |
-| XOM | last 12 months | 40.3 | 50.6 | 15.9 | 1.58 | 1.72 | -20.5 | -20.1 | 81 | 13 |
-| JNJ | 2022 bear market | -1.7 | 6.4 | -18.4 | -0.08 | 0.44 | -12.5 | -12.7 | 60 | 15 |
-| JNJ | 2023 recovery | -8.6 | -8.4 | 25.4 | -0.92 | -0.45 | -10.7 | -17.4 | 32 | 10 |
-| JNJ | 2024-2025 | 25.3 | 40.0 | 47.7 | 0.88 | 1.05 | -14.9 | -14.4 | 62 | 27 |
-| JNJ | last 12 months | 37.2 | 39.8 | 15.9 | 1.85 | 1.86 | -10.4 | -11.0 | 90 | 8 |
+If script activation is disabled, replace `python` with `.\.venv\Scripts\python.exe`. Run from the project root so the original account and audit paths resolve correctly.
 
-Across 6 stocks and 4 windows (24 cases), the rule beat buy-and-hold on return in 5 and trailed in 19; four of the five wins were in the 2022 sell-off. It had a smaller max drawdown in 13 cases, including all six 2022 cases (NVDA return -13% vs -51%, MSFT -15% vs -28%), but a deeper drawdown in the other 11 (NVDA 2024-2025: -45.8% vs -36.9%), so it did not reliably reduce risk. In 2022 it trailed on the two stocks that rose (XOM +56% vs +87%, JNJ -1.7% vs +6.4%). In rising markets it lagged: the average gap to buy-and-hold was -21.5 points, pulled down by NVDA 2024-2025 (+92% vs +279%); the median gap is about -14 points. It was out of the market 10-72% of days. The likely cause of the lag is that a moving-average rule exits after a fall has started and re-enters after a recovery has started (consistent with the data, not proven). Trading costs were 1.0-5.3% of capital, small next to the larger gaps. Against SPY it was ahead in 12 of 24 cases. The 24 cases overlap in time and use correlated, hand-picked stocks, so they are not 24 independent tests.
+| Command | What it does |
+|---|---|
+| `python -m agents.quotes NVDA MSFT SPY --watch` | Polls one-minute bars every 60 seconds. Ctrl+C stops it. Omit `--watch` for one reading. |
+| `python main.py --scan AAPL,NVDA --quotes` | Runs the analysts and previews risk checks with a fresh hypothetical $100,000 account. Writes only the separate scan log. |
+| `python main.py` | Opens the original paper account. Review proposed orders and type `APPLY` to book them. Portfolio resets and deposits are separate menu actions. |
+| `python fund.py live --universe stocks` | Replays the monthly strategy through the latest completed close and shows simulated positions, cash, equity and drawdown. |
+| `python fund.py report` | Evaluates both universes, model variants, fund benchmarks, sensitivity tests and the original 24 cases. Saves CSV, SVG and PNG files under `local_runs/<sample hash>/`. |
+| `python forward.py --sessions 5` | Measures subsequent stock and SPY moves for actual logged scans. Add `--paper` to use the original paper log. |
+| `python -m agents.audit` | Verifies the integrity of both local audit logs. |
+| `python backtest.py` | Runs the original single-stock technical rule on custom dates. |
+| `python evaluate.py` | Reruns the rolling technical study and replaces `evaluation_results.md`. |
+| `python -m unittest discover -s tests -v` | Runs local regression tests with no API key or market download. |
 
-## Known limits
-- Survivorship bias: tickers were chosen today.
-- Few windows, one simple rule, parameters not tuned; the weights are judgement, not optimised.
-- Vote rule: one bullish vote with two neutral votes counts as BULLISH.
-- Fundamental thresholds are crude and sector-blind (banks always look highly leveraged).
-- Sentiment depends on a non-deterministic LLM and a snapshot of headlines.
-- VaR is reported in backtests only, not enforced on the live portfolio.
-- Costs are assumed constants; daily bars only; no taxes; Sharpe uses a 0% risk-free rate, and Sharpe is not comparable across cases with negative returns.
+### Free data and optional AI
 
-## Run
-`pip install -r requirements.txt`, set `GROQ_API_KEY`, then `python main.py`, `python backtest.py`, `python evaluate.py`, `python -m unittest discover -s tests`.
+The portfolio model uses NumPy and pandas locally. Yahoo Finance data is requested through yfinance. No subscription, paid data feed or hosted model is needed for portfolio research, monitoring or rules-only scans.
+
+For news sentiment and explanations, supply `GROQ_API_KEY` through the environment using a [Groq free-plan account](https://console.groq.com/docs/rate-limits). The existing model is `openai/gpt-oss-20b`. A scan makes up to two model requests per ticker using public market observations and headlines. Provider quotas and account billing apply. The app does not check the account plan. Use `--no-llm` to prevent calls even if a key exists. No automatic upgrade or paid fallback is configured. Without a usable response, the missing vote contributes zero and the explanation uses a rule template.
+
+### Timing and reliability
+
+- The quote monitor displays the provider timestamp, change from the regular-session open and an approximate volume-weighted price using one-minute typical prices. The feed may be delayed or incomplete. Intraday observations never enter the daily model.
+- Daily scans use the latest NYSE session that closed at least 20 minutes ago. The calendar includes holidays and short days. Missing sessions, stale prices, duplicates and invalid values stop analysis of the affected symbol. This assumes USD securities on a common US calendar with at least a year of trading history.
+- The fund engine checks all 25 series, caches validated snapshots by SHA-256 under `.research-cache/fund` and refreshes on a new completed session. Add `--refresh` for a fresh download. The first run requires network access. A frozen report uses `python fund.py report --sample <sha256>` when that sample exists locally.
+- The live fund view shows drift since the last monthly rebalance. It is a replay from a fixed start date, separate from the interactive paper account. The underlying price history can be revised by the provider.
+
+## How the two engines work
+
+### Live stock review
+
+LangGraph starts technical, fundamental, sentiment and risk analysts in parallel once daily prices pass validation. The manager waits for all four. A stock's score is **0.50 × technical + 0.30 × fundamental + 0.20 × sentiment**. Positive and negative votes are +1 and −1. Neutral or missing votes are zero. Scores of at least +0.30 produce BUY and scores of at most −0.30 produce SELL. All other scores produce HOLD.
+
+The technical vote compares the latest close with its 20-, 50- and 200-session averages using a ±0.5% band. The fundamental vote uses coarse trailing P/E and debt-to-equity thresholds that can be misleading across sectors. Groq classifies up to eight headlines. If the primary news request fails, the system tries ticker-matched Yahoo search results. Python owns scoring, order sizing and execution. The risk analyst reports momentum, volatility, average loss in the worst 5% of daily returns and current drawdown without changing the voting weights.
+
+The paper account reviews stop exits at −5% from cost, blocks new buys at a 15% drawdown, caps new exposure at 10% per name and 80% overall, and reserves 5% cash. These controls run on demand. The simulated fill uses the latest completed close plus adverse slippage. A scan can include information published after that close. Use the forward evaluator for decisions that must precede their observation window.
+
+### Monthly walk-forward portfolio
+
+1. Form the original six-stock universe and a separate 16-ETF universe defined in [market.py](agents/market.py). Compute cross-sectional ranks of 21-, 63- and 126-session returns, 252-session momentum excluding the last 21 sessions, distance from the 200-day average, 63-day volatility and distance from the 252-day high.
+2. At each month-end, fit ridge regression with penalty 10 on expanding monthly observations. The target is next-month close-to-close return minus the universe mean. Only months whose outcomes are known at the signal close enter the fit. At least 36 completed training months are required.
+3. Average the model rank with the rank of a momentum composite built from the quarter, half-year and year-ex-last-month features. Keep up to four leaders above their 200-day average with a positive six-month return.
+4. Size by inverse 63-day volatility with a 5% volatility floor. Cap the target at 30% per asset and 98% invested. Scale exposure down when estimated annual portfolio volatility exceeds 15%. Residual capital stays in cash. Limits apply at rebalance and can drift afterward.
+5. Convert predetermined weights to whole units at the next simulated opening auction. Sell before buying. Apply five basis points each of adverse slippage and commission per side. Mark holdings daily. Compare with momentum only, ridge only, monthly equal weighting and buying SPY, QQQ or AOR once.
+
+Historical results use adjusted prices and reconstructed units. The universe is retrospective, parameters are judgment calls, and out-of-sample performance remains uncertain. See [results and robustness checks](results/2026-12-16/README.md).
+
+## Audit and forward evaluation
+
+Use one writer per account. New records include a hash of the prior file and a checksum of the new record. The verifier accepts a legacy prefix. Save the reported digest separately to detect truncation or a complete rewrite. This is a local integrity check without an external trust anchor. Portfolio and log writes are separate operations. Inspect both if a write fails.
+
+The forward evaluator takes the first logged decision per symbol and next available open. It waits for a strictly later opening timestamp, then measures gross stock and SPY moves through the close of session 1, 5, 20 or 63. Pending observations stay visible. HOLD and SELL describe the original decision. Reported moves are underlying market returns, with no synthetic short positions. Overlapping observations are dependent.
+
+Keep API keys, `portfolio.json`, `audit_log.jsonl`, raw market data, and `local_runs/` private. Audit files can contain raw model responses and account holdings.
+
+## Acknowledgement
+
+Inspired by [Virat's AI Hedge Fund](https://github.com/virattt/ai-hedge-fund), especially the separation of analyst roles, paper reviews and historical evaluation. This repository implements its own scoring, risk controls and walk-forward research. For education and research only.

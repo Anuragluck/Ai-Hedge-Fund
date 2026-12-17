@@ -80,7 +80,9 @@ def metrics(daily):
 
 
 def compare(opens, closes, plans, capital=100_000, **costs):
-    entry = min(plans["Blend"])
+    if not plans or not all(plans.values()):
+        raise ValueError("At least one execution date is required in every plan")
+    entry = min(next(iter(plans.values())))
     passive = {symbol: {entry: {symbol: 1.0}} for symbol in BENCHMARKS}
     curves, summaries, blotter = {}, {}, []
     for name, plan in {**plans, **passive}.items():

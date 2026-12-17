@@ -12,6 +12,7 @@ from agents.market import STOCKS, UNIVERSE, ROOT, CACHE, last_session, load_samp
 from agents.panel import COUNTRIES, geographic_panel
 from agents.simulator import compare, metrics, simulate
 from agents.volatility import MODELS, TRAIN, feature_panel, predict, risk_plans, score
+from agents.uncertainty import ranges, coverage
 
 GROUPS = {"Stocks": STOCKS, "ETFs": UNIVERSE, "Countries": COUNTRIES,
           "India": ["INDA"], "ExNVDA": [s for s in STOCKS if s != "NVDA"]}
@@ -43,11 +44,11 @@ def report_group(opens, closes, forecasts, name, out):
 
 def latest(closes, forecasts):
     entry = forecasts.entry.max()
-    recent = forecasts[forecasts.entry == entry]
+    recent = ranges(forecasts).loc[lambda x: x.entry == entry]
     print(f"\nPaper risk estimates | fit through {recent.fit_through.iloc[0].date()} | "
           f"signal {recent.signal.iloc[0].date()} | target from {entry.date()} | data through {closes.index[-1].date()}")
     print("Annualized risk (%) for this month. Latest 21-session reading shown separately.")
-    table = recent.set_index("symbol")[MODELS].copy()
+    table = recent.set_index("symbol")[MODELS + ["lower", "upper"]].copy()
     table["AsOf21"] = closes[table.index].tail(22).pct_change().std() * np.sqrt(252)
     table["ModelGap"] = (table.NeuralVol - table.RidgeVol).abs()
     print((table * 100).round(2).to_string())
@@ -80,6 +81,7 @@ def main():
         return latest(closes, forecasts)
     out = args.out or ROOT / "local_runs" / meta["sha256"] / "risk"
     out.mkdir(exist_ok=True, parents=True)
+    coverage(forecasts).to_csv(out / "coverage.csv", float_format="%.8f")
     metadata = {"primary": meta, "geographic": extra, "numpy": np.__version__,
                 "pandas": pd.__version__, "sklearn": sklearn.__version__, "capital": CAPITAL}
     (out / "sources.json").write_text(json.dumps(metadata, indent=2), encoding="utf8")

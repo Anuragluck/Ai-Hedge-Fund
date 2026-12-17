@@ -1,6 +1,23 @@
 import os
+import json
+from http.client import HTTPConnection
 
 from agents.config import LLM_MODEL, LLM_TIMEOUT_S
+
+
+def local_response(schema, prompt, model):
+    """Optional local Ollama JSON mode. Never forwards credentials or falls back to cloud."""
+    client = HTTPConnection("127.0.0.1", 11434, timeout=LLM_TIMEOUT_S)
+    try:
+        body = json.dumps({"model": model, "prompt": prompt, "stream": False,
+                           "format": schema.model_json_schema(), "options": {"temperature": 0}})
+        client.request("POST", "/api/generate", body=body, headers={"Content-Type": "application/json"})
+        response = client.getresponse()
+        if response.status != 200:
+            raise ValueError("Local model unavailable")
+        return schema.model_validate_json(json.loads(response.read(1000000))["response"])
+    finally:
+        client.close()
 
 
 def call_structured(schema, prompt):
@@ -14,6 +31,16 @@ def call_structured(schema, prompt):
     if os.environ.get("HEDGE_FUND_NO_LLM") == "1":
         info["error"] = "Groq disabled"
         return None, info
+    local = os.environ.get("HEDGE_FUND_LOCAL_MODEL")
+    if local:
+        info["model"] = f"local/{local}"
+        try:
+            parsed = local_response(schema, prompt, local)
+            info.update(ok=True, raw_text=parsed.model_dump_json())
+            return parsed, info
+        except Exception as exc:
+            info["error"] = f"Local inference failed ({type(exc).__name__})"
+            return None, info
     api_key = os.environ.get("GROQ_API_KEY")
     if not api_key:
         info["error"] = "GROQ_API_KEY not set"

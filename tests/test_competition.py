@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from agents.cohort import members, monthly_universe
-from agents.competition import replay
+from agents.competition import policies, replay
 from agents.selection import select
 from agents.simulator import simulate
 
@@ -33,6 +33,17 @@ class CompetitionTests(unittest.TestCase):
         book, fills = simulate(quotes, quotes, plan)
         np.testing.assert_allclose((1 + account.returns).cumprod() * 100000, book.equity)
         pd.testing.assert_frame_equal(account.fills, fills)
+
+    def test_quarterly_checks_membership_each_month(self):
+        dates = pd.bdate_range("2020-01-01", "2021-04-05")
+        prices = pd.DataFrame(10., index=dates, columns=["SPY", "A", "B"])
+        entries = dates[dates.year == 2021]
+        entries = entries[~entries.to_period("M").duplicated()]
+        panel = pd.DataFrame({"entry": entries, "symbol": ["A", "A", "B", "B"],
+                              "signal": dates[dates.get_indexer(entries) - 1], "fundamental": 0.})
+        rules, _ = policies(prices, panel)
+        self.assertEqual(list(rules["Quarterly"]), list(entries[[0, 2, 3]]))
+        self.assertEqual(list(rules["Ensemble"]), list(entries))
 
     def test_missing_held_price_fails_unless_recovery_known(self):
         prices = self.prices.copy()

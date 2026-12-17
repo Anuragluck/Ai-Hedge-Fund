@@ -43,7 +43,7 @@ def intervals(returns):
     return pd.DataFrame(rows)
 
 
-def review(opens, closes, volume, filings, out):
+def review(opens, closes, volume, filings, out, strategy="Combined"):
     """Print replay weights and, at month end, the next open target with no future prices."""
     as_of = closes.index[-1]
     if as_of != last_session():
@@ -52,14 +52,15 @@ def review(opens, closes, volume, filings, out):
     days = closes.index.append(pd.DatetimeIndex([next_day]))
     ranks = decisions(opens.reindex(days), closes.reindex(days), volume.reindex(days), filings)
     rules, regimes = policies(closes, ranks)
-    plan = rules["Combined"]
+    plan = rules[strategy]
     next_rule = plan.pop(next_day, None)
     book = replay(opens, closes, plan)
     weights = book.prior if next_rule is None else pd.Series(next_rule(book.prior))
     message = "Current simulated holdings" if next_rule is None else "Next open paper target"
-    print(message, "as of", as_of.date(), "| Next session", next_day.date())
+    print(strategy, message, "as of", as_of.date(), "| Next session", next_day.date())
     print((weights[weights > 0].sort_values(ascending=False) * 100).round(2).to_string())
-    print("Latest ranking signal", ranks.signal.max().date(), "| No orders transmitted")
+    print("Last rebalance", max(plan).date(), "| Latest ranking signal",
+          ranks.signal.max().date(), "| No orders transmitted")
     ranks[ranks.entry == ranks.entry.max()].to_csv(out / "latest_scores.csv", index=False)
     weights.rename("weight").to_csv(out / "review.csv")
 
@@ -101,7 +102,7 @@ def study(opens, closes, volume, digest, filings, out):
     tested = returns[candidates].T.drop_duplicates().T
     diagnostics = validate(tested, returns.SPY)
     stress = []
-    for name in ("Combined", "Ensemble", "Growth", "SPY"):
+    for name in ("Combined", "Ensemble", "Quarterly", "Growth", "SPY"):
         for cost in (0, 10, 25, 50):
             rule = rules[name] if name in rules else books[name].targets
             result = replay(opens, closes, rule, bps=cost)
@@ -126,6 +127,8 @@ def main():
     source.add_argument("--refresh", action="store_true", help="download free adjusted histories")
     source.add_argument("--snapshot", help="local price snapshot digest")
     parser.add_argument("--review", action="store_true", help="latest completed-session paper weights")
+    parser.add_argument("--strategy", choices=["Combined", "Ensemble", "Quarterly", "Growth", "Defensive"],
+                        default="Combined", help="strategy for --review")
     parser.add_argument("--prices-only", action="store_true", help="explicitly omit SEC signals")
     parser.add_argument("--output", type=Path, default=ROOT / "local_runs" / "tournament")
     args = parser.parse_args()
@@ -136,7 +139,7 @@ def main():
         from agents.filings import filing_scores
         filings = filing_scores
     if args.review:
-        review(*prices[:3], filings, args.output)
+        review(*prices[:3], filings, args.output, args.strategy)
     else:
         study(*prices, filings, args.output)
 

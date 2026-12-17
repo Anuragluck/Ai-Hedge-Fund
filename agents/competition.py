@@ -19,6 +19,7 @@ MANDATES = {
     "Momentum": ("momentum", GROWTH),
     "Learned": ("learned", GROWTH),
     "Ensemble": ("ensemble", GROWTH),
+    "Quarterly": ("ensemble", GROWTH),
     "Fundamental": ("fundamental", GROWTH),
     "Combined": ("combined", BALANCED),
     "Growth": ("combined", GROWTH),
@@ -158,4 +159,14 @@ def policies(closes, ranks):
     names = ["Legacy", "Equal", *MANDATES]
     if not ranks.fundamental.abs().sum():
         names.remove("Fundamental")
-    return {name: {d: rule(name, d) for d in panels} for name in names}, regimes
+    # Exploratory cost control. Review quarterly and when eligibility changes.
+    quarterly = set()
+    previous = set()
+    for day, panel in panels.items():
+        current = set(panel.index)
+        if day.month in (1, 4, 7, 10) or current != previous:
+            quarterly.add(day)
+        previous = current
+    return {name: {d: rule(name, d) for d in panels
+                   if name != "Quarterly" or d in quarterly}
+            for name in names}, regimes
